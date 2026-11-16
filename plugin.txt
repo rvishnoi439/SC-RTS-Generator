@@ -1,0 +1,6 @@
+# LANGUAGE ruby
+# Set VARIABLEs here to allow variation in your plugin
+
+TOOL scrts "SC RST Generator"
+  INLINE_URL main.js
+  ICON mdi-file-table
