@@ -27,7 +27,7 @@ Gem::Specification.new do |s|
     # See this help page for more detail: https://store.openc3.com/help/guidelines
     "source_code_uri" => "https://github.com/rvishnoi439/SC-RTS-Generator",
     "openc3_store_title" => "SCRTS",
-    "openc3_store_description" => "Describe what your plugin does here.",
+    "openc3_store_description" => "Used to make tables for stored commands for NASA's cFS SC Application using Cosmos",
     "openc3_store_keywords" => "stored command, NASA cFS, SC",
     "openc3_store_image" => "public/store_img.png",
     "openc3_cosmos_minimum_version" => "6.0.0", # OPTIONAL
