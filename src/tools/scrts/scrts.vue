@@ -147,7 +147,7 @@
                   </td>
 
                   <td style="min-width: 140px">
-                    {{ item.minimum ?? '—' }} to {{ item.maximum ?? '—' }}
+                    {{ rangeText(item) }}
                   </td>
 
                   <td>
@@ -492,7 +492,7 @@ export default {
         bufferWords: 500,
         endianness: 'LITTLE_ENDIAN',
         headerInclude: 'sc_tbldefs.h',
-        outputFilename: 'sc_rts_table',
+        outputFilename: 'sc_rts',
       },
       loadingTargets: false,
       loadingCommands: false,
@@ -642,6 +642,24 @@ export default {
 
     isStringItem(item) {
       return String(item.data_type || '').toUpperCase() === 'STRING'
+    },
+
+    // Range column: size limits for strings and arrays, min/max for the rest.
+    rangeText(item) {
+      const bits = Number(item.bit_size)
+      const maxChars = bits > 0 ? Math.floor(bits / 8) : null
+
+      if (this.isArrayItem(item)) {
+        const arrayBits = Number(item.array_size)
+        const count = bits > 0 && arrayBits > 0 ? Math.floor(arrayBits / bits) : null
+        const parts = [count ? `Max ${count} inputs` : 'Variable number of inputs']
+        if (this.isStringItem(item) && maxChars) parts.push(`max ${maxChars} chars each`)
+        return parts.join(', ')
+      }
+      if (this.isStringItem(item)) {
+        return maxChars ? `Max ${maxChars} chars` : 'Variable length'
+      }
+      return `${item.minimum ?? '—'} to ${item.maximum ?? '—'}`
     },
 
     inputPlaceholder(item) {
