@@ -109,11 +109,20 @@
                 >
                   <td>
                     <strong>{{ parameterLabel(item) }}</strong>
+                    <v-chip
+                      v-if="isArrayItem(item)"
+                      size="x-small"
+                      color="primary"
+                      variant="tonal"
+                      class="ml-2"
+                    >
+                      ARRAY
+                    </v-chip>
                   </td>
 
                   <td style="min-width: 200px">
                     <v-select
-                      v-if="stateOptions(item).length"
+                      v-if="!isArrayItem(item) && stateOptions(item).length"
                       v-model="paramValues[item.name]"
                       :items="stateOptions(item)"
                       item-title="title"
@@ -127,8 +136,9 @@
                     <v-text-field
                       v-else
                       v-model="paramValues[item.name]"
-                      :type="numericType(item) ? 'number' : 'text'"
+                      :type="numericType(item) && !isArrayItem(item) ? 'number' : 'text'"
                       :step="numericStep(item)"
+                      :placeholder="inputPlaceholder(item)"
                       density="comfortable"
                       variant="outlined"
                       hide-details
@@ -576,7 +586,10 @@ export default {
           const dataType = String(item.data_type || '').trim().toUpperCase()
           if (!item || !item.name) continue
           if (dataType === 'DERIVED') continue
-          if (item.default !== undefined && item.default !== null) {
+          if (this.isArrayItem(item) ||
+              (this.isStringItem(item) && !this.stateOptions(item).length)) {
+            values[item.name] = this.formatForInput(item, item.default)
+          } else if (item.default !== undefined && item.default !== null) {
             values[item.name] = item.default
           } else if (item.states && Object.keys(item.states).length) {
             values[item.name] = Object.keys(item.states)[0]
@@ -623,6 +636,90 @@ export default {
       return String(item.data_type || '').toUpperCase().includes('FLOAT') ? 'any' : '1'
     },
 
+    isArrayItem(item) {
+      return item.array_size !== undefined && item.array_size !== null
+    },
+
+    isStringItem(item) {
+      return String(item.data_type || '').toUpperCase() === 'STRING'
+    },
+
+    inputPlaceholder(item) {
+      if (this.isArrayItem(item)) {
+        return this.isStringItem(item) ? '["a", "b"]' : '[1, 2, 3]'
+      }
+      return this.isStringItem(item) ? '""' : undefined
+    },
+
+    // Turn a stored or default value into the text shown in the input field.
+    formatForInput(item, value) {
+      const quote = (text) => {
+        const mark = String(text).includes('"') ? "'" : '"'
+        return `${mark}${text}${mark}`
+      }
+      const element = (entry) => (this.isStringItem(item) ? quote(entry) : String(entry))
+
+      if (this.isArrayItem(item)) {
+        if (Array.isArray(value)) return `[${value.map(element).join(', ')}]`
+        return value === undefined || value === null || value === '' ? '[]' : String(value)
+      }
+      return quote(value ?? '')
+    },
+
+    // Remove one matching pair of surrounding "" or ''.
+    stripQuotes(value) {
+      const text = String(value)
+      const match = text.match(/^\s*(["'])([\s\S]*)\1\s*$/)
+      return match ? match[2] : text
+    },
+
+    // Split "[a, b, c]" into elements. Commas inside quotes are preserved.
+    splitArray(name, value) {
+      const text = String(value).trim()
+      if (!text.startsWith('[') || !text.endsWith(']')) {
+        throw new Error(`Parameter ${name} is an array. Use brackets, e.g. [1, 2, 3].`)
+      }
+      const inner = text.slice(1, -1).trim()
+      const parts = []
+      const token = /\s*("[^"]*"|'[^']*'|[^,"']+)\s*(,|$)/y
+      while (token.lastIndex < inner.length) {
+        const match = token.exec(inner)
+        if (!match || (match[2] === ',' && token.lastIndex === inner.length)) {
+          throw new Error(`Parameter ${name} has a badly formed array: ${text}`)
+        }
+        parts.push(match[1].trim())
+      }
+      return parts
+    },
+
+    // Convert one scalar value (or array element) to its dictionary type.
+    convertValue(item, name, value) {
+      if (this.isStringItem(item)) return this.stripQuotes(value)
+      if (!this.numericType(item)) {
+        return typeof value === 'string' ? this.stripQuotes(value) : value
+      }
+
+      const text = typeof value === 'string' ? this.stripQuotes(value).trim() : value
+      const numericValue = Number(text)
+
+      if (text === '' || !Number.isFinite(numericValue)) {
+        throw new Error(
+          `Parameter ${name} must be a valid number. Received: ${value}`
+        )
+      }
+
+      const dataType = String(item.data_type || '').toUpperCase()
+
+      // Integer dictionary types must receive whole numbers.
+      if (!dataType.includes('FLOAT') && !Number.isInteger(numericValue)) {
+        throw new Error(
+          `Parameter ${name} must be a whole number. Received: ${value}`
+        )
+      }
+
+      return numericValue
+    },
+
     cleanParameters(params) {
       const clean = {}
 
@@ -637,28 +734,14 @@ export default {
 
         if (value === '' || value === null || value === undefined) continue
 
-        // Convert numeric text-field values into actual JavaScript numbers.
-        if (this.numericType(item)) {
-          const numericValue = Number(value)
-
-          if (!Number.isFinite(numericValue)) {
-            throw new Error(
-              `Parameter ${name} must be a valid number. Received: ${value}`
-            )
-          }
-
-          const dataType = String(item.data_type || '').toUpperCase()
-
-          // Integer dictionary types must receive whole numbers.
-          if (!dataType.includes('FLOAT') && !Number.isInteger(numericValue)) {
-            throw new Error(
-              `Parameter ${name} must be a whole number. Received: ${value}`
-            )
-          }
-
-          clean[name] = numericValue
-        } else {
+        // State dropdowns already hold the exact state name.
+        if (!this.isArrayItem(item) && this.stateOptions(item).length) {
           clean[name] = value
+        } else if (this.isArrayItem(item)) {
+          clean[name] = this.splitArray(name, value)
+            .map((element) => this.convertValue(item, name, element))
+        } else {
+          clean[name] = this.convertValue(item, name, value)
         }
       }
 
@@ -688,10 +771,20 @@ export default {
     addCommandToSequence() {
       if (!this.commandDefinition) return
 
+      this.error = ''
+      let params
+      try {
+        params = this.cleanParameters(this.paramValues)
+      } catch (error) {
+        this.status = ''
+        this.error = this.errorMessage(error)
+        return
+      }
+
       const updatedEntry = {
         target: this.selectedTarget,
         command: this.selectedCommand,
-        params: this.cleanParameters(this.paramValues),
+        params,
       }
 
       if (this.editingEntryId !== null) {
@@ -731,7 +824,16 @@ export default {
         if (!this.commandDefinition) {
           throw new Error(`Unable to load dictionary definition for ${entry.target} ${entry.command}.`)
         }
-        this.paramValues = { ...this.paramValues, ...(entry.params || {}) }
+        const values = { ...this.paramValues, ...(entry.params || {}) }
+        // Put brackets and quotes back on saved arrays and strings.
+        for (const item of this.parameterItems) {
+          if (!Object.prototype.hasOwnProperty.call(entry.params || {}, item.name)) continue
+          if (this.isArrayItem(item) ||
+              (this.isStringItem(item) && !this.stateOptions(item).length)) {
+            values[item.name] = this.formatForInput(item, entry.params[item.name])
+          }
+        }
+        this.paramValues = values
         this.editingEntryId = entry.id
         this.status = `Editing entry ${index + 1}: ${entry.target} ${entry.command}. Update the fields, then select Update RTS entry.`
       } catch (error) {
@@ -742,7 +844,8 @@ export default {
 
     parameterSummary(params) {
       const entries = Object.entries(params || {})
-      return entries.length ? entries.map(([key, value]) => `${key}=${value}`).join(', ') : 'No parameters'
+      return entries.length ? entries.map(([key, value]) =>
+        `${key}=${Array.isArray(value) || value === '' ? JSON.stringify(value) : value}`).join(', ') : 'No parameters'
     },
 
     moveEntry(index, direction) {
