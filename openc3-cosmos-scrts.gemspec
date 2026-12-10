@@ -30,7 +30,7 @@ Gem::Specification.new do |s|
     "openc3_store_description" => "Used to make tables for stored commands for NASA's cFS SC Application using Cosmos",
     "openc3_store_keywords" => "stored command, NASA cFS, SC",
     "openc3_store_image" => "public/store_img.png",
-    "openc3_cosmos_minimum_version" => "6.0.0", # OPTIONAL
+    "openc3_cosmos_minimum_version" => "7.0.0", # OPTIONAL
     "openc3_store_access_type" => "public" # OPTIONAL
   }
 end
